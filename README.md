@@ -576,13 +576,15 @@ https://yourusername.pythonanywhere.com
 
 ### Environment Variables (Production)
 
-Create `.env` file:
+The app reads these from the environment:
 
-```env
-SECRET_KEY=your-secret-key-here
-SQLALCHEMY_DATABASE_URI=sqlite:///blog.db
-FLASK_ENV=production
-```
+| Variable | Required | What it does |
+|---|---|---|
+| `SECRET_KEY` | No | Signs login sessions. If it isn't set, the app generates one on first start and keeps it in `instance/secret_key`. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | No | On startup, if there is no admin yet, makes this account the admin (creating it if needed). |
+| `ADMIN_USERNAME` | No | Username for a newly created admin. Defaults to `admin`. |
+
+On PythonAnywhere you can set them at the top of the WSGI file (Web tab → WSGI configuration file), before the app is imported.
 
 ---
 

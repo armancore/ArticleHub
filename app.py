@@ -4,12 +4,30 @@ from models import db, User, Post, Comment
 from forms import RegistrationForm, LoginForm, PostForm, CommentForm, ProfileForm
 from datetime import datetime, timedelta
 from functools import wraps
+import os
+import secrets
+from sqlalchemy import inspect, text
 
 # Initialize Flask app
 app = Flask(__name__)
 
 # Configuration
-app.config['SECRET_KEY'] = '4302bbe147749caf128d261630e5c67a2e7a9e545ac1d3e86813abe591cd9d5e'
+# The secret key signs login sessions, so it must stay out of the code.
+# Use SECRET_KEY from the environment if set; otherwise generate one once and
+# keep it in instance/secret_key (git-ignored) so logins survive restarts.
+def load_secret_key():
+    if os.environ.get('SECRET_KEY'):
+        return os.environ['SECRET_KEY']
+    os.makedirs(app.instance_path, exist_ok=True)
+    key_file = os.path.join(app.instance_path, 'secret_key')
+    if not os.path.exists(key_file):
+        with open(key_file, 'w') as f:
+            f.write(secrets.token_hex(32))
+        os.chmod(key_file, 0o600)
+    with open(key_file) as f:
+        return f.read().strip()
+
+app.config['SECRET_KEY'] = load_secret_key()
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///blog.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
@@ -46,18 +64,32 @@ def admin_required(f):
 with app.app_context():
     db.create_all()
 
-    # ── Auto-create a default admin account if none exists ──
-    if not User.query.filter_by(is_admin=True).first():
-        admin = User(
-            username='admin',
-            email='admin@articlehub.com',
-            bio='Platform administrator.',
-            is_admin=True
-        )
-        admin.set_password('admin123')
-        db.session.add(admin)
+    # create_all() never adds columns to an existing table, so databases made
+    # before the admin feature need the is_admin column added by hand.
+    user_columns = {col['name'] for col in inspect(db.engine).get_columns('user')}
+    if 'is_admin' not in user_columns:
+        with db.engine.begin() as conn:
+            conn.execute(text('ALTER TABLE user ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0'))
+        print("✅ Added is_admin column to the user table.")
+
+    # ── Create the first admin from environment variables, if asked to ──
+    admin_email = os.environ.get('ADMIN_EMAIL')
+    admin_password = os.environ.get('ADMIN_PASSWORD')
+    if admin_email and admin_password and not User.query.filter_by(is_admin=True).first():
+        admin = User.query.filter_by(email=admin_email).first()
+        if admin:
+            admin.is_admin = True
+        else:
+            admin = User(
+                username=os.environ.get('ADMIN_USERNAME', 'admin'),
+                email=admin_email,
+                bio='Platform administrator.',
+                is_admin=True
+            )
+            admin.set_password(admin_password)
+            db.session.add(admin)
         db.session.commit()
-        print("✅ Default admin account created: admin@articlehub.com / admin123")
+        print(f"✅ Admin account ready: {admin_email}")
 
 
 # ============ HOME PAGE ROUTE ============
